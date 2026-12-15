@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.5.1
+
+A patch release: HTTP instances can be registered as repositories on Kandev
+hosts that allow HTTP plugin repository transport, and release binaries are
+built with a Go that fixes six standard-library vulnerabilities. No capability
+changes, so an upgrade from 0.5.0 keeps its approval.
+
 - **Repository provider host** ([#38](https://github.com/runoverlabs/kandev-plugin-forgejo/issues/38)):
   `repositories.inspect` now returns `provider_host` with its URL scheme, so an
   HTTP instance can be registered when Kandev's opt-in HTTP plugin repository
