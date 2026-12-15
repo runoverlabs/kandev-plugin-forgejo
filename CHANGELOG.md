@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Release binaries are built with Go 1.26.12, which fixes GO-2026-6859,
+  GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052
+  (`net/http` and `mime/multipart`). `golang.org/x/net` moves to v0.64.0.
+
 ## 0.5.0
 
 Pull request automation (auto-fix, auto-merge and lifecycle prompts) and
