@@ -118,6 +118,30 @@ function normalizeAssociation(providerId, value) {
   };
 }
 
+// ui/src/connection-model.ts
+function connectionView(workspaceId, status) {
+  const configured = status?.configured === true;
+  const connected = status?.connected === true;
+  return {
+    configured,
+    connected,
+    enabled: status?.enabled !== false,
+    // Off unless the backend says it is on: the opposite default to `enabled`.
+    agentMerge: status?.agent_merge === true,
+    detail: connectionDetail(workspaceId, status, configured, connected)
+  };
+}
+function connectionDetail(workspaceId, status, configured, connected) {
+  if (!workspaceId) return "Open a workspace to check the Forgejo connection.";
+  if (!connected) return text(status?.message) || (configured ? "Not verified yet." : "Not configured.");
+  return connectedLine(status);
+}
+function connectedLine(status) {
+  const version = text(status?.instance_version);
+  const flavor = text(status?.flavor);
+  return `Connected to ${text(status?.instance_url)} as ${text(status?.account)}` + (version ? ` (${flavor || "instance"} ${version})` : "");
+}
+
 // ui/src/repository-provider.ts
 function normalizeRepository(providerId, value) {
   const source = record(value);
@@ -152,6 +176,17 @@ function credentialFreeRepository(repository) {
     default_branch: repository.defaultBranch ?? ""
   };
 }
+async function connectionAvailability(host, { workspaceId, signal }) {
+  signal.throwIfAborted();
+  const status = await host.api.invokeAction(
+    "connection.get",
+    { workspaceId },
+    { signal }
+  );
+  signal.throwIfAborted();
+  const { configured, enabled, connected } = connectionView(workspaceId, status);
+  return { configured, enabled, tested: connected };
+}
 function createRepositoryProvider(host, options, refreshAfterMutation) {
   return {
     id: options.providerId,
@@ -159,6 +194,7 @@ function createRepositoryProvider(host, options, refreshAfterMutation) {
     ...options.icon ? { icon: options.icon } : {},
     ...options.matchesURL ? { matchesURL: options.matchesURL } : {},
     ...options.supportsDraft === void 0 ? {} : { supportsDraft: options.supportsDraft },
+    getAvailability: (context) => connectionAvailability(host, context),
     async listRepositories({ workspaceId, query = "", cursor = "", limit = 100, signal }) {
       signal.throwIfAborted();
       const response = await host.api.invokeAction(
@@ -1359,30 +1395,6 @@ function createForgejoIcon(host) {
       host.jsx("path", { d: "M18 7.5v2a4 4 0 0 1-4 4h-4" })
     );
   };
-}
-
-// ui/src/connection-model.ts
-function connectionView(workspaceId, status) {
-  const configured = status?.configured === true;
-  const connected = status?.connected === true;
-  return {
-    configured,
-    connected,
-    enabled: status?.enabled !== false,
-    // Off unless the backend says it is on: the opposite default to `enabled`.
-    agentMerge: status?.agent_merge === true,
-    detail: connectionDetail(workspaceId, status, configured, connected)
-  };
-}
-function connectionDetail(workspaceId, status, configured, connected) {
-  if (!workspaceId) return "Open a workspace to check the Forgejo connection.";
-  if (!connected) return text(status?.message) || (configured ? "Not verified yet." : "Not configured.");
-  return connectedLine(status);
-}
-function connectedLine(status) {
-  const version = text(status?.instance_version);
-  const flavor = text(status?.flavor);
-  return `Connected to ${text(status?.instance_url)} as ${text(status?.account)}` + (version ? ` (${flavor || "instance"} ${version})` : "");
 }
 
 // ui/src/connection-panel.ts

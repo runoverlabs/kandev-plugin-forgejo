@@ -4,6 +4,7 @@ import type {
   RepositoryInspection,
   RepositoryProviderRegistration,
 } from "@kandev/plugin-sdk";
+import { connectionView, type ConnectionStatus } from "./connection-model";
 import { record, text } from "./review-model";
 
 /** The part of the recipe options the repository provider reads. */
@@ -13,6 +14,18 @@ export type RepositoryProviderOptions = {
   icon?: PluginIcon;
   supportsDraft?: boolean;
   matchesURL?(url: string): boolean;
+};
+
+type AvailabilityContext = { workspaceId: string; signal: AbortSignal };
+type Availability = { configured: boolean; enabled: boolean; tested: boolean };
+
+/**
+ * `getAvailability` as Kandev 0.110 reads it: its repository picker hides a
+ * provider without it. The SDK this repository builds against has no type for
+ * it yet, and an older Kandev ignores it.
+ */
+type RepositoryAvailability = {
+  getAvailability(context: AvailabilityContext): Promise<Availability>;
 };
 
 type RepositoryPageResponse = {
@@ -64,6 +77,21 @@ function credentialFreeRepository(repository: RepositoryInspection) {
   };
 }
 
+async function connectionAvailability(
+  host: PluginHostApi,
+  { workspaceId, signal }: AvailabilityContext,
+): Promise<Availability> {
+  signal.throwIfAborted();
+  const status = await host.api.invokeAction<ConnectionStatus>(
+    "connection.get",
+    { workspaceId },
+    { signal },
+  );
+  signal.throwIfAborted();
+  const { configured, enabled, connected } = connectionView(workspaceId, status);
+  return { configured, enabled, tested: connected };
+}
+
 /**
  * The repository picker and pull request creation the recipe registers. A
  * created pull request is linked by the backend, so `refreshAfterMutation`
@@ -73,13 +101,15 @@ export function createRepositoryProvider(
   host: PluginHostApi,
   options: RepositoryProviderOptions,
   refreshAfterMutation: (workspaceId: string, taskId: string, signal: AbortSignal) => Promise<void>,
-): RepositoryProviderRegistration {
+): RepositoryProviderRegistration & RepositoryAvailability {
   return {
     id: options.providerId,
     label: options.label,
     ...(options.icon ? { icon: options.icon } : {}),
     ...(options.matchesURL ? { matchesURL: options.matchesURL } : {}),
     ...(options.supportsDraft === undefined ? {} : { supportsDraft: options.supportsDraft }),
+
+    getAvailability: (context) => connectionAvailability(host, context),
 
     async listRepositories({ workspaceId, query = "", cursor = "", limit = 100, signal }) {
       signal.throwIfAborted();

@@ -65,6 +65,31 @@ function harness(actionResult: unknown | ActionResponder) {
 }
 
 describe("registerSourceControlRecipe", () => {
+  // Kandev 0.110's picker lists a provider only when all three are true.
+  it.each([
+    ["a connected instance", { configured: true, enabled: true, connected: true }, [true, true, true]],
+    ["a token the instance refuses", { configured: true, enabled: true, connected: false }, [true, true, false]],
+    ["a workspace switched off", { configured: true, enabled: false, connected: true }, [true, false, true]],
+    ["no instance configured", { configured: false, connected: false }, [false, true, false]],
+  ])("reports the availability of %s", async (_name, status, [configured, enabled, tested]) => {
+    const test = harness(status);
+    const signal = new AbortController().signal;
+    const provider = test.repositoryProvider as unknown as {
+      getAvailability(context: { workspaceId: string; signal: AbortSignal }): Promise<unknown>;
+    };
+
+    await expect(provider.getAvailability({ workspaceId: "workspace-1", signal })).resolves.toEqual({
+      configured,
+      enabled,
+      tested,
+    });
+    expect(test.invokeAction).toHaveBeenCalledWith(
+      "connection.get",
+      { workspaceId: "workspace-1" },
+      { signal },
+    );
+  });
+
   it("forwards server-side repository search and pagination with the host signal", async () => {
     const test = harness({
       repositories: [

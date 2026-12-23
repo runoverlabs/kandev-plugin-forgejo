@@ -49,8 +49,8 @@ func TestGitCredentialsResolveReturnsTokenOwnerAndToken(t *testing.T) {
 	require.Equal(t, "secret-token", response.Secret)
 }
 
-// Kandev's contract: reject missing task, session, or repository identity
-// rather than weakening authorization to workspace-only access.
+// Kandev's contract for a lease: reject missing task, session, or repository
+// identity rather than weakening authorization to workspace-only access.
 func TestGitCredentialsResolveRejectsIncompleteScope(t *testing.T) {
 	t.Parallel()
 	api := newAPIServer(t)
@@ -72,6 +72,61 @@ func TestGitCredentialsResolveRejectsIncompleteScope(t *testing.T) {
 		require.Nil(t, response, name)
 	}
 	require.Empty(t, api.Requests(), "an incomplete scope must fail before any instance I/O")
+}
+
+// Kandev 0.110 lists a cloned repository's branches before a task exists, so
+// its request names neither a task nor a session.
+func TestGitCredentialsResolveHostLookup(t *testing.T) {
+	t.Parallel()
+	api := newAPIServer(t)
+	api.Handle(http.MethodGet, "/api/v1/user", http.StatusOK, map[string]any{"login": "kandev"})
+	connection, _ := newTestConnection(t, api, "secret-token")
+	host, path, repositoryID := credentialScope(t, api)
+	request := resolveRequest(host, path, repositoryID)
+	request.TaskID, request.SessionID = "", ""
+
+	response, err := NewGitCredentials(connection).Resolve(context.Background(), request)
+	require.NoError(t, err)
+	require.Equal(t, "kandev", response.Username)
+	require.Equal(t, "secret-token", response.Secret)
+}
+
+func TestGitCredentialsResolveHostLookupKeepsTheOtherChecks(t *testing.T) {
+	t.Parallel()
+	api := newAPIServer(t)
+	api.Handle(http.MethodGet, "/api/v1/user", http.StatusOK, map[string]any{"login": "kandev"})
+	connection, _ := newTestConnection(t, api, "secret-token")
+	host, path, repositoryID := credentialScope(t, api)
+	credentials := NewGitCredentials(connection)
+
+	for name, mutate := range map[string]func(*pluginsdk.ResolveGitCredentialRequest){
+		"workspace":  func(r *pluginsdk.ResolveGitCredentialRequest) { r.WorkspaceID = "" },
+		"repository": func(r *pluginsdk.ResolveGitCredentialRequest) { r.RepositoryID = "" },
+		"host":       func(r *pluginsdk.ResolveGitCredentialRequest) { r.Host = "github.com" },
+		"path":       func(r *pluginsdk.ResolveGitCredentialRequest) { r.Path = "/tools" },
+	} {
+		request := resolveRequest(host, path, repositoryID)
+		request.TaskID, request.SessionID = "", ""
+		mutate(request)
+		response, err := credentials.Resolve(context.Background(), request)
+		require.Error(t, err, name)
+		require.Nil(t, response, name)
+	}
+	require.Empty(t, api.Requests(), "an out-of-scope lookup must fail before any instance I/O")
+}
+
+// A binding is what a lease rests on, so it always needs a task and a session.
+func TestGitCredentialsBindingRejectsHostLookup(t *testing.T) {
+	t.Parallel()
+	api := newAPIServer(t)
+	connection, _ := newTestConnection(t, api, "secret-token")
+	host, path, repositoryID := credentialScope(t, api)
+	request := bindingRequest(host, path, repositoryID)
+	request.TaskID, request.SessionID = "", ""
+
+	response, err := NewGitCredentials(connection).Binding(context.Background(), request)
+	require.Error(t, err)
+	require.Nil(t, response)
 }
 
 func TestGitCredentialsResolveRejectsForeignHost(t *testing.T) {

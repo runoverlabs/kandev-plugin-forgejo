@@ -21,6 +21,14 @@ host, and what the pipeline checks on every change.
 - The access token never appears in responses, logs, cursors, repository
   descriptors, or error messages — provider error bodies are not forwarded,
   because some deployments echo the presented token.
+- **Git credentials follow the request's scope.** A task session's lease needs its
+  workspace, task, session and repository. Kandev's own lookup before a task
+  exists (the New Task dialog lists a cloned repository's branches, Kandev 0.110)
+  names neither a task nor a session and still needs its workspace and
+  repository. It cannot become a lease: Kandev's credential broker refuses a
+  scope without a task and session, and the plugin refuses its binding. Either
+  way the token goes only to Kandev, for an `owner/repo` path on the configured
+  instance, while the workspace's integration is on.
 - **Declared capabilities are the whole trust surface.** `api_read` covers
   `tasks`, `repositories`, `workspaces`, `workflows`, `agent_profiles`,
   `executor_profiles` and `sessions`; `state` and `secrets` are held;

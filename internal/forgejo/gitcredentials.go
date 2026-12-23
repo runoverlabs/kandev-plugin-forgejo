@@ -31,8 +31,8 @@ func NewGitCredentials(connection *Connection) *GitCredentials {
 	return &GitCredentials{connection: connection}
 }
 
-// Resolve returns the token owner's login and the token for a complete,
-// in-scope lease request.
+// Resolve returns the token owner's login and the token for an in-scope
+// request: a task session's lease, or Kandev's own lookup before a task exists.
 func (g *GitCredentials) Resolve(ctx context.Context, request *pluginsdk.ResolveGitCredentialRequest) (*pluginsdk.ResolveGitCredentialResponse, error) {
 	if request == nil {
 		return nil, errCredentialScope
@@ -40,6 +40,10 @@ func (g *GitCredentials) Resolve(ctx context.Context, request *pluginsdk.Resolve
 	client, err := g.scopedClient(ctx, credentialLeaseScope{
 		workspaceID: request.WorkspaceID, taskID: request.TaskID, sessionID: request.SessionID,
 		repositoryID: request.RepositoryID, host: request.Host, path: request.Path,
+		// Kandev's New Task dialog lists a cloned repository's branches before
+		// there is a task. A lease never looks like this: Kandev's broker
+		// refuses one without its task and session, and so does Binding.
+		hostLookup: request.TaskID == "" && request.SessionID == "",
 	})
 	if err != nil {
 		return nil, err
@@ -82,13 +86,20 @@ func (g *GitCredentials) Binding(ctx context.Context, request *pluginsdk.GitCred
 
 type credentialLeaseScope struct {
 	workspaceID, taskID, sessionID, repositoryID, host, path string
+	// hostLookup marks a request that names neither a task nor a session.
+	hostLookup bool
 }
 
-// scopedClient checks the request before any instance I/O: complete identity,
-// the configured instance host, and a single owner/repository path below the
+// scopedClient checks the request before any instance I/O: complete identity
+// (a host lookup has no task or session, a request with only one of them is
+// refused), the configured instance host, and a single owner/repository path below the
 // instance base path.
 func (g *GitCredentials) scopedClient(ctx context.Context, scope credentialLeaseScope) (*rest.Client, error) {
-	for _, value := range []string{scope.workspaceID, scope.taskID, scope.sessionID, scope.repositoryID} {
+	required := []string{scope.workspaceID, scope.repositoryID}
+	if !scope.hostLookup {
+		required = append(required, scope.taskID, scope.sessionID)
+	}
+	for _, value := range required {
 		if strings.TrimSpace(value) == "" {
 			return nil, errCredentialScope
 		}
